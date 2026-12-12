@@ -106,5 +106,3 @@ python build.py --onedir
 ````
 
 Use `python build.py --onefile` for a single executable. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for runtime data and verification details.
-
-```
