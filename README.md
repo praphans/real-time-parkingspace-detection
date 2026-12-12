@@ -8,7 +8,7 @@ space editing and real-time detection in one window.
 
 | File                  | Purpose                                                              |
 | --------------------- | -------------------------------------------------------------------- |
-| `main.py`             | Standard application entry point                                    |
+| `main.py`             | Standard application entry point                                     |
 | `test1.py`            | Backward-compatible dashboard module and legacy launcher             |
 | `parking_geometry.py` | Canvas/source-frame coordinate mapping and polygon selection helpers |
 | `easy1.mp4`           | Automatically loaded video source                                    |
@@ -18,6 +18,12 @@ space editing and real-time detection in one window.
 
 All detection logic is integrated into the single-window `test1.py` dashboard.
 There is no separate legacy detection script to run.
+
+## Screenshots
+
+### Automatic monitoring dashboard
+
+![Automatic monitoring dashboard](img-demo.png)
 
 ### Install
 
@@ -87,7 +93,7 @@ conversion.
 
 Run the geometry regression tests and compile check with:
 
-```powershell
+````powershell
 python -m pytest
 
 ### Build a standalone Windows application
@@ -97,9 +103,10 @@ Install development dependencies, then build the recommended directory distribut
 ```powershell
 python -m pip install -r requirements-dev.txt
 python build.py --onedir
-```
+````
 
 Use `python build.py --onefile` for a single executable. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for runtime data and verification details.
+
 ```
 
 ## Screenshots
@@ -107,3 +114,4 @@ Use `python build.py --onefile` for a single executable. See [docs/DEPLOYMENT.md
 ### Automatic monitoring dashboard
 
 ![Automatic monitoring dashboard](img-demo.png)
+```
