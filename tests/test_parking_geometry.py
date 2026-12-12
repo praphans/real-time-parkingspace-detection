@@ -14,19 +14,25 @@ def test_canvas_frame_mapping_round_trips_after_resize() -> None:
         image_rect=image_rect,
     )
 
-    assert ParkingGeometry.canvas_to_frame(
-        canvas_point,
-        frame_size=frame_size,
-        image_rect=image_rect,
-    ) == source_point
+    assert (
+        ParkingGeometry.canvas_to_frame(
+            canvas_point,
+            frame_size=frame_size,
+            image_rect=image_rect,
+        )
+        == source_point
+    )
 
 
 def test_canvas_click_in_letterbox_bar_is_rejected() -> None:
-    assert ParkingGeometry.canvas_to_frame(
-        (5, 100),
-        frame_size=(1920, 1080),
-        image_rect=(20.0, 40.0, 960.0, 540.0),
-    ) is None
+    assert (
+        ParkingGeometry.canvas_to_frame(
+            (5, 100),
+            frame_size=(1920, 1080),
+            image_rect=(20.0, 40.0, 960.0, 540.0),
+        )
+        is None
+    )
 
 
 def test_polygon_edges_are_inside_for_selection() -> None:

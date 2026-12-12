@@ -8,7 +8,8 @@ space editing and real-time detection in one window.
 
 | File                  | Purpose                                                              |
 | --------------------- | -------------------------------------------------------------------- |
-| `test1.py`            | Main application entry point and single-window dashboard             |
+| `main.py`             | Standard application entry point                                    |
+| `test1.py`            | Backward-compatible dashboard module and legacy launcher             |
 | `parking_geometry.py` | Canvas/source-frame coordinate mapping and polygon selection helpers |
 | `easy1.mp4`           | Automatically loaded video source                                    |
 | `yolov8s.pt`          | Local YOLOv8s model                                                  |
@@ -33,11 +34,13 @@ Python 3.10 or newer with a Tk-enabled installation is recommended.
 
 ### Run
 
-The only command needed for the dashboard is:
+The standardized command for the dashboard is:
 
 ```powershell
-python test1.py
+python main.py
 ```
+
+`python test1.py` remains supported for backward compatibility.
 
 `test1.py` automatically loads `easy1.mp4`, loads existing spaces from
 `freedomtech`, and uses `yolov8s.pt` with class names from `coco.txt`.
@@ -85,8 +88,18 @@ conversion.
 Run the geometry regression tests and compile check with:
 
 ```powershell
-python -m pytest -q
-python -m py_compile test1.py parking_geometry.py
+python -m pytest
+
+### Build a standalone Windows application
+
+Install development dependencies, then build the recommended directory distribution:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python build.py --onedir
+```
+
+Use `python build.py --onefile` for a single executable. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for runtime data and verification details.
 ```
 
 ## Screenshots

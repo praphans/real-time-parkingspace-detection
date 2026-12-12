@@ -1,7 +1,5 @@
 opencv-python
 numpy
-cvzone
-pandas
 ultralytics
+lap
 Pillow
-pytest

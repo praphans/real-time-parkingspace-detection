@@ -9,26 +9,25 @@ from __future__ import annotations
 
 import pickle
 import queue
+import sys
 import threading
 import tkinter as tk
-from dataclasses import dataclass
 from pathlib import Path
 from tkinter import messagebox, simpledialog
-from typing import Any
+from typing import Any, cast
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 import cv2
 import numpy as np
 from PIL import Image, ImageTk
 from ultralytics import YOLO
 
-from parking_geometry import ParkingGeometry, Point
+from parking_app.core.config import CLASS_NAMES_PATH, DEFAULT_VIDEO, MODEL_PATH, spaces_path
+from parking_app.geometry import ParkingGeometry, Point
+from parking_app.models import DetectionFrame, ParkingSpace
 
-
-ROOT = Path(__file__).resolve().parent
-DEFAULT_VIDEO = ROOT / "easy1.mp4"
-MODEL_PATH = ROOT / "yolov8s.pt"
-CLASS_NAMES_PATH = ROOT / "coco.txt"
-SPACES_PATH = ROOT / "freedomtech"
+SPACES_PATH = spaces_path()
 
 BG = "#0b0d10"
 SURFACE = "#12161b"
@@ -43,23 +42,6 @@ RED = "#ff6b6b"
 AMBER = "#ffca67"
 
 
-@dataclass(frozen=True)
-class ParkingSpace:
-    name: str
-    polygon: np.ndarray
-
-
-@dataclass(frozen=True)
-class DetectionFrame:
-    frame: np.ndarray
-    total: int
-    available: int
-    occupied: int
-    occupancy_rate: float
-    occupied_indices: tuple[int, ...]
-    car_count: int
-
-
 class ParkingDetector:
     """Adapter around the original YOLOv8 car-counting algorithm."""
 
@@ -70,7 +52,7 @@ class ParkingDetector:
 
     def process(self, frame: np.ndarray, spaces: tuple[ParkingSpace, ...]) -> DetectionFrame:
         # Preserve the original model, inference cadence, and car filtering.
-        results = self.model.predict(frame, verbose=False)
+        results = cast(Any, self.model.predict(frame, verbose=False))
         boxes = results[0].boxes.data
         rows = boxes.detach().cpu().numpy() if hasattr(boxes, "detach") else np.asarray(boxes)
 
@@ -107,15 +89,38 @@ class ParkingDetector:
         total = len(spaces)
         available = total - occupied
         rate = (occupied / total * 100.0) if total else 0.0
-        cv2.putText(frame, f"CARS {occupied}   FREE {available}", (26, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (245, 245, 245), 2, cv2.LINE_AA)
-        return DetectionFrame(frame, total, available, occupied, rate, tuple(sorted(occupied_indices)), len(car_centers))
+        cv2.putText(
+            frame,
+            f"CARS {occupied}   FREE {available}",
+            (26, 42),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.85,
+            (245, 245, 245),
+            2,
+            cv2.LINE_AA,
+        )
+        return DetectionFrame(
+            frame,
+            total,
+            available,
+            occupied,
+            rate,
+            tuple(sorted(occupied_indices)),
+            len(car_centers),
+        )
 
     @staticmethod
-    def _put_label(frame: np.ndarray, text: str, origin: tuple[int, int], color: tuple[int, int, int]) -> None:
+    def _put_label(
+        frame: np.ndarray, text: str, origin: tuple[int, int], color: tuple[int, int, int]
+    ) -> None:
         x, y = origin
         baseline = max(20, y - 8)
-        cv2.putText(frame, text, (x, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (20, 22, 25), 4, cv2.LINE_AA)
-        cv2.putText(frame, text, (x, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.52, color, 1, cv2.LINE_AA)
+        cv2.putText(
+            frame, text, (x, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (20, 22, 25), 4, cv2.LINE_AA
+        )
+        cv2.putText(
+            frame, text, (x, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.52, color, 1, cv2.LINE_AA
+        )
 
 
 class ParkingApp:
@@ -184,12 +189,24 @@ class ParkingApp:
         header = tk.Frame(outer, bg=BG)
         header.grid(row=0, column=0, sticky="ew", pady=(0, 18))
         header.columnconfigure(1, weight=1)
-        tk.Label(header, text="PARKING SPACE DETECTION", bg=BG, fg=TEXT, font=("Segoe UI", 21, "bold")).grid(row=0, column=0, sticky="w")
-        tk.Label(header, text="LOCAL COMPUTER VISION  /  LIVE MONITORING", bg=BG, fg=MUTED, font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        tk.Label(
+            header, text="PARKING SPACE DETECTION", bg=BG, fg=TEXT, font=("Segoe UI", 21, "bold")
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            header,
+            text="LOCAL COMPUTER VISION  /  LIVE MONITORING",
+            bg=BG,
+            fg=MUTED,
+            font=("Segoe UI", 9, "bold"),
+        ).grid(row=1, column=0, sticky="w", pady=(4, 0))
         status_frame = tk.Frame(header, bg=BG)
         status_frame.grid(row=0, column=1, rowspan=2, sticky="e")
-        self._chip(status_frame, self.header_status, ACCENT, ACCENT_DARK).pack(side="left", padx=(0, 8))
-        self._chip(status_frame, self.video_status, TEXT, SURFACE_RAISED).pack(side="left", padx=(0, 8))
+        self._chip(status_frame, self.header_status, ACCENT, ACCENT_DARK).pack(
+            side="left", padx=(0, 8)
+        )
+        self._chip(status_frame, self.video_status, TEXT, SURFACE_RAISED).pack(
+            side="left", padx=(0, 8)
+        )
         self._chip(status_frame, self.detection_status, TEXT, SURFACE_RAISED).pack(side="left")
 
         workspace = tk.Frame(outer, bg=BG)
@@ -198,15 +215,31 @@ class ParkingApp:
         workspace.columnconfigure(0, weight=1)
         workspace.columnconfigure(1, weight=0, minsize=320)
 
-        preview_card = tk.Frame(workspace, bg=SURFACE, highlightthickness=1, highlightbackground=BORDER)
+        preview_card = tk.Frame(
+            workspace, bg=SURFACE, highlightthickness=1, highlightbackground=BORDER
+        )
         preview_card.grid(row=0, column=0, sticky="nsew", padx=(0, 18))
         preview_card.rowconfigure(1, weight=1)
         preview_card.columnconfigure(0, weight=1)
         preview_header = tk.Frame(preview_card, bg=SURFACE)
         preview_header.grid(row=0, column=0, sticky="ew", padx=18, pady=(15, 12))
-        tk.Label(preview_header, text="LIVE VIDEO PREVIEW", bg=SURFACE, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(side="left")
-        tk.Label(preview_header, textvariable=self.mode_status, bg=SURFACE, fg=MUTED, font=("Segoe UI", 9)).pack(side="right")
-        self.preview = tk.Canvas(preview_card, bg="#080a0d", highlightthickness=0, cursor="crosshair")
+        tk.Label(
+            preview_header,
+            text="LIVE VIDEO PREVIEW",
+            bg=SURFACE,
+            fg=TEXT,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            preview_header,
+            textvariable=self.mode_status,
+            bg=SURFACE,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+        ).pack(side="right")
+        self.preview = tk.Canvas(
+            preview_card, bg="#080a0d", highlightthickness=0, cursor="crosshair"
+        )
         self.preview.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         self.preview.bind("<ButtonPress-1>", self._on_mouse_press)
         self.preview.bind("<B1-Motion>", self._on_mouse_drag)
@@ -241,7 +274,9 @@ class ParkingApp:
         detection_controls.grid(row=3, column=0, sticky="ew", pady=(9, 0))
         for column in range(4):
             detection_controls.columnconfigure(column, weight=1, uniform="detection-control")
-        self.start_button = self._button(detection_controls, "START DETECTION", self.start_detection, primary=True)
+        self.start_button = self._button(
+            detection_controls, "START DETECTION", self.start_detection, primary=True
+        )
         self.start_button.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self.stop_button = self._button(detection_controls, "STOP", self.stop_detection)
         self.stop_button.grid(row=0, column=1, sticky="ew", padx=6)
@@ -253,8 +288,12 @@ class ParkingApp:
     def _build_stats(self, parent: tk.Frame) -> None:
         title = tk.Frame(parent, bg=BG)
         title.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        tk.Label(title, text="PARKING OVERVIEW", bg=BG, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(side="left")
-        tk.Label(title, text="REAL-TIME", bg=BG, fg=ACCENT, font=("Segoe UI", 8, "bold")).pack(side="right")
+        tk.Label(
+            title, text="PARKING OVERVIEW", bg=BG, fg=TEXT, font=("Segoe UI", 11, "bold")
+        ).pack(side="left")
+        tk.Label(title, text="REAL-TIME", bg=BG, fg=ACCENT, font=("Segoe UI", 8, "bold")).pack(
+            side="right"
+        )
         stats = tk.Frame(parent, bg=BG)
         stats.grid(row=1, column=0, sticky="ew", pady=(0, 16))
         for column in range(2):
@@ -269,44 +308,102 @@ class ParkingApp:
         card.grid(row=2, column=0, sticky="nsew", pady=(0, 16))
         card.rowconfigure(1, weight=1)
         card.columnconfigure(0, weight=1)
-        tk.Label(card, text="PARKING SPACES", bg=SURFACE, fg=TEXT, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(13, 8))
-        self.space_list = tk.Listbox(card, bg=SURFACE, fg=TEXT, selectbackground=ACCENT_DARK, selectforeground=ACCENT, highlightthickness=0, bd=0, activestyle="none", font=("Segoe UI", 10), height=7)
+        tk.Label(
+            card, text="PARKING SPACES", bg=SURFACE, fg=TEXT, font=("Segoe UI", 10, "bold")
+        ).grid(row=0, column=0, sticky="w", padx=14, pady=(13, 8))
+        self.space_list = tk.Listbox(
+            card,
+            bg=SURFACE,
+            fg=TEXT,
+            selectbackground=ACCENT_DARK,
+            selectforeground=ACCENT,
+            highlightthickness=0,
+            bd=0,
+            activestyle="none",
+            font=("Segoe UI", 10),
+            height=7,
+        )
         self.space_list.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 10))
         self.space_list.bind("<<ListboxSelect>>", self._on_list_select)
 
     def _build_details(self, parent: tk.Frame) -> None:
         details = tk.Frame(parent, bg=SURFACE, highlightthickness=1, highlightbackground=BORDER)
         details.grid(row=3, column=0, sticky="ew")
-        tk.Label(details, text="SYSTEM DETAILS", bg=SURFACE, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(13, 9))
+        tk.Label(
+            details, text="SYSTEM DETAILS", bg=SURFACE, fg=TEXT, font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w", padx=14, pady=(13, 9))
         self._detail_row(details, "VIDEO", self.video_status)
         self._detail_row(details, "FRAME SIZE", self.frame_value)
         self._detail_row(details, "SOURCE FPS", self.video_fps_value)
-        tk.Label(details, text="Use ADD SPACE and drag around a parking bay. Click a space to select it.", bg=SURFACE, fg=MUTED, justify="left", wraplength=280, font=("Segoe UI", 8)).pack(anchor="w", padx=14, pady=(10, 13))
+        tk.Label(
+            details,
+            text="Use ADD SPACE and drag around a parking bay. Click a space to select it.",
+            bg=SURFACE,
+            fg=MUTED,
+            justify="left",
+            wraplength=280,
+            font=("Segoe UI", 8),
+        ).pack(anchor="w", padx=14, pady=(10, 13))
 
     @staticmethod
     def _chip(parent: tk.Frame, text: tk.StringVar, foreground: str, background: str) -> tk.Label:
-        return tk.Label(parent, textvariable=text, bg=background, fg=foreground, font=("Segoe UI", 8, "bold"), padx=10, pady=6)
+        return tk.Label(
+            parent,
+            textvariable=text,
+            bg=background,
+            fg=foreground,
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=6,
+        )
 
     @staticmethod
-    def _stat_card(parent: tk.Frame, row: int, column: int, caption: str, value: tk.StringVar, color: str) -> None:
+    def _stat_card(
+        parent: tk.Frame, row: int, column: int, caption: str, value: tk.StringVar, color: str
+    ) -> None:
         card = tk.Frame(parent, bg=SURFACE, highlightthickness=1, highlightbackground=BORDER)
         card.grid(row=row, column=column, sticky="ew", padx=3, pady=3)
-        tk.Label(card, text=caption, bg=SURFACE, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=12, pady=(11, 2))
-        tk.Label(card, textvariable=value, bg=SURFACE, fg=color, font=("Segoe UI", 22, "bold")).pack(anchor="w", padx=12, pady=(0, 10))
+        tk.Label(card, text=caption, bg=SURFACE, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(
+            anchor="w", padx=12, pady=(11, 2)
+        )
+        tk.Label(
+            card, textvariable=value, bg=SURFACE, fg=color, font=("Segoe UI", 22, "bold")
+        ).pack(anchor="w", padx=12, pady=(0, 10))
 
     @staticmethod
     def _detail_row(parent: tk.Frame, caption: str, value: tk.StringVar) -> None:
         row = tk.Frame(parent, bg=SURFACE)
         row.pack(fill="x", padx=14, pady=2)
-        tk.Label(row, text=caption, bg=SURFACE, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(side="left")
-        tk.Label(row, textvariable=value, bg=SURFACE, fg=TEXT, font=("Segoe UI", 8)).pack(side="right")
+        tk.Label(row, text=caption, bg=SURFACE, fg=MUTED, font=("Segoe UI", 8, "bold")).pack(
+            side="left"
+        )
+        tk.Label(row, textvariable=value, bg=SURFACE, fg=TEXT, font=("Segoe UI", 8)).pack(
+            side="right"
+        )
 
     @staticmethod
     def _button(parent: tk.Frame, text: str, command: Any, *, primary: bool = False) -> tk.Button:
         background = ACCENT if primary else SURFACE_RAISED
         foreground = "#0e1309" if primary else TEXT
         active_background = "#efffb9" if primary else "#242c35"
-        return tk.Button(parent, text=text, command=command, bg=background, fg=foreground, activebackground=active_background, activeforeground=foreground, disabledforeground="#59636e", relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER, font=("Segoe UI", 9, "bold"), padx=8, pady=11, cursor="hand2")
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            bg=background,
+            fg=foreground,
+            activebackground=active_background,
+            activeforeground=foreground,
+            disabledforeground="#59636e",
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            font=("Segoe UI", 9, "bold"),
+            padx=8,
+            pady=11,
+            cursor="hand2",
+        )
 
     def _load_spaces(self) -> None:
         if not SPACES_PATH.is_file():
@@ -319,7 +416,11 @@ class ParkingApp:
             for index, polygon in enumerate(polygons):
                 points = np.asarray(polygon, dtype=np.int32).reshape(-1, 2)
                 if len(points) >= 3:
-                    name = str(names[index]) if index < len(names) and str(names[index]).strip() else f"Space {index + 1}"
+                    name = (
+                        str(names[index])
+                        if index < len(names) and str(names[index]).strip()
+                        else f"Space {index + 1}"
+                    )
                     self.spaces.append(ParkingSpace(name=name, polygon=points))
         except (OSError, ValueError, TypeError, pickle.PickleError):
             self.spaces.clear()
@@ -336,7 +437,10 @@ class ParkingApp:
             self.capture = None
             self._update_control_states()
             return
-        self.frame_size = (int(self.capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self.capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        self.frame_size = (
+            int(self.capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
+            int(self.capture.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+        )
         fps = self.capture.get(cv2.CAP_PROP_FPS) or 0.0
         self.video_fps_value.set(f"{fps:.2f}")
         self.frame_value.set(f"{self.frame_size[0]} x {self.frame_size[1]}")
@@ -368,7 +472,16 @@ class ParkingApp:
             if index == selected_index:
                 color = (105, 232, 255)
             cv2.polylines(frame, [polygon], True, color, 2)
-            cv2.putText(frame, f"{index + 1}  {space.name}", tuple(polygon[0]), cv2.FONT_HERSHEY_SIMPLEX, 0.52, color, 2, cv2.LINE_AA)
+            cv2.putText(
+                frame,
+                f"{index + 1}  {space.name}",
+                tuple(polygon[0]),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.52,
+                color,
+                2,
+                cv2.LINE_AA,
+            )
 
     def _draw_frame(self, frame: np.ndarray) -> None:
         self.last_frame = frame.copy()
@@ -392,28 +505,57 @@ class ParkingApp:
     def _draw_edit_overlays(self) -> None:
         rect = self.last_image_rect
         if self.draft_points:
-            mapped = [ParkingGeometry.frame_to_canvas(point, frame_size=self.frame_size, image_rect=rect) for point in self.draft_points]
-            self.preview.create_line(*[coordinate for point in mapped for coordinate in point], fill=AMBER, width=2, tags="drawing")
+            mapped = [
+                ParkingGeometry.frame_to_canvas(point, frame_size=self.frame_size, image_rect=rect)
+                for point in self.draft_points
+            ]
+            self.preview.create_line(
+                *[coordinate for point in mapped for coordinate in point],
+                fill=AMBER,
+                width=2,
+                tags="drawing",
+            )
             for x, y in mapped:
-                self.preview.create_oval(x - 4, y - 4, x + 4, y + 4, fill=AMBER, outline="", tags="drawing")
+                self.preview.create_oval(
+                    x - 4, y - 4, x + 4, y + 4, fill=AMBER, outline="", tags="drawing"
+                )
 
         with self.space_lock:
             selected_index = self.selected_index
-            selected = self.spaces[selected_index] if selected_index is not None and selected_index < len(self.spaces) else None
+            selected = (
+                self.spaces[selected_index]
+                if selected_index is not None and selected_index < len(self.spaces)
+                else None
+            )
         if selected is None or not self.editing:
             return
-        mapped = [ParkingGeometry.frame_to_canvas(tuple(point), frame_size=self.frame_size, image_rect=rect) for point in selected.polygon.tolist()]
-        self.preview.create_line(*[coordinate for point in mapped for coordinate in point], fill=ACCENT, width=3, tags="editing")
+        mapped = [
+            ParkingGeometry.frame_to_canvas(
+                tuple(point), frame_size=self.frame_size, image_rect=rect
+            )
+            for point in selected.polygon.tolist()
+        ]
+        self.preview.create_line(
+            *[coordinate for point in mapped for coordinate in point],
+            fill=ACCENT,
+            width=3,
+            tags="editing",
+        )
         step = max(1, len(mapped) // 16)
         for x, y in mapped[::step]:
-            self.preview.create_oval(x - 4, y - 4, x + 4, y + 4, fill=ACCENT, outline="#0c1115", tags="editing")
+            self.preview.create_oval(
+                x - 4, y - 4, x + 4, y + 4, fill=ACCENT, outline="#0c1115", tags="editing"
+            )
 
     def _on_preview_resize(self, _event: tk.Event) -> None:
         if self.last_frame is not None:
-            self.root.after_idle(lambda: self._draw_frame(self.last_frame.copy()))
+            frame = self.last_frame.copy()
+            self.root.after_idle(lambda: self._draw_frame(frame))
 
     def _event_to_frame(self, event: tk.Event) -> Point | None:
-        return ParkingGeometry.canvas_to_frame((event.x, event.y), frame_size=self.frame_size, image_rect=self.last_image_rect)
+        return ParkingGeometry.canvas_to_frame(
+            (event.x, event.y), frame_size=self.frame_size, image_rect=self.last_image_rect
+        )
 
     def _on_mouse_press(self, event: tk.Event) -> None:
         point = self._event_to_frame(event)
@@ -434,11 +576,21 @@ class ParkingApp:
         if point is None:
             return
         if self.drawing:
-            if not self.draft_points or abs(point[0] - self.draft_points[-1][0]) + abs(point[1] - self.draft_points[-1][1]) >= 3:
+            if (
+                not self.draft_points
+                or abs(point[0] - self.draft_points[-1][0])
+                + abs(point[1] - self.draft_points[-1][1])
+                >= 3
+            ):
                 self.draft_points.append(point)
                 self._redraw_last()
             return
-        if self.editing and self.edit_action and self.edit_anchor is not None and self.selected_index is not None:
+        if (
+            self.editing
+            and self.edit_action
+            and self.edit_anchor is not None
+            and self.selected_index is not None
+        ):
             self._apply_edit(point)
 
     def _on_mouse_release(self, _event: tk.Event) -> None:
@@ -458,7 +610,11 @@ class ParkingApp:
 
     def begin_drawing(self) -> None:
         if self.capture is None:
-            messagebox.showinfo("Video unavailable", "The automatic video source could not be opened.", parent=self.root)
+            messagebox.showinfo(
+                "Video unavailable",
+                "The automatic video source could not be opened.",
+                parent=self.root,
+            )
             return
         self._stop_worker(rewind=False)
         self.editing = False
@@ -474,7 +630,9 @@ class ParkingApp:
         if len(points) < 3:
             return
         default_name = f"Space {len(self.spaces) + 1}"
-        name = simpledialog.askstring("Name parking space", "Space name:", initialvalue=default_name, parent=self.root)
+        name = simpledialog.askstring(
+            "Name parking space", "Space name:", initialvalue=default_name, parent=self.root
+        )
         if name is None:
             self.draft_points.clear()
             self.drawing = False
@@ -501,7 +659,9 @@ class ParkingApp:
             self.mode_status.set("Select a space before editing")
             return
         polygon = self.spaces[self.selected_index].polygon
-        distances = np.sum((polygon.astype(np.int64) - np.asarray(point, dtype=np.int64)) ** 2, axis=1)
+        distances = np.sum(
+            (polygon.astype(np.int64) - np.asarray(point, dtype=np.int64)) ** 2, axis=1
+        )
         nearest = int(np.argmin(distances))
         threshold = max(20, int(min(self.frame_size) * 0.025))
         if int(distances[nearest]) <= threshold * threshold:
@@ -545,7 +705,11 @@ class ParkingApp:
             self.header_status.set("EDITING")
             self.mode_status.set("Drag a vertex or drag inside the selected space to move it")
         else:
-            messagebox.showinfo("Select a space", "Click a parking space first, then choose EDIT SELECTED.", parent=self.root)
+            messagebox.showinfo(
+                "Select a space",
+                "Click a parking space first, then choose EDIT SELECTED.",
+                parent=self.root,
+            )
         self._update_control_states()
         self._redraw_last()
 
@@ -565,7 +729,9 @@ class ParkingApp:
                 deleted = self.spaces.pop(self.selected_index).name
             else:
                 return
-        self.selected_index = min(self.selected_index, len(self.spaces) - 1) if self.spaces else None
+        self.selected_index = (
+            min(self.selected_index, len(self.spaces) - 1) if self.spaces else None
+        )
         self.editing = False
         self.mode_status.set(f"{deleted} deleted - click SAVE SPACES to persist")
         self._refresh_space_list()
@@ -574,7 +740,11 @@ class ParkingApp:
         self._show_preview_frame()
 
     def reset_spaces(self) -> None:
-        if not self.spaces or not messagebox.askyesno("Reset parking spaces", "Remove all parking spaces and save the empty layout?", parent=self.root):
+        if not self.spaces or not messagebox.askyesno(
+            "Reset parking spaces",
+            "Remove all parking spaces and save the empty layout?",
+            parent=self.root,
+        ):
             return
         self._stop_worker(rewind=False)
         with self.space_lock:
@@ -590,14 +760,21 @@ class ParkingApp:
 
     def save_spaces(self, *, show_message: bool = True) -> None:
         with self.space_lock:
-            payload = {"polylines": [space.polygon for space in self.spaces], "area_names": [space.name for space in self.spaces]}
+            polylines = [space.polygon for space in self.spaces]
+            area_names = [space.name for space in self.spaces]
+            payload = {
+                "polylines": polylines,
+                "area_names": area_names,
+            }
         try:
             with SPACES_PATH.open("wb") as spaces_file:
                 pickle.dump(payload, spaces_file)
-            self.mode_status.set(f"Saved {len(payload['polylines'])} parking spaces")
+            self.mode_status.set(f"Saved {len(polylines)} parking spaces")
             if show_message:
                 self.header_status.set("SAVED")
-                self.status_reset_job = self.root.after(1200, lambda: self.header_status.set("READY") if not self.closing else None)
+                self.status_reset_job = self.root.after(
+                    1200, lambda: self.header_status.set("READY") if not self.closing else None
+                )
         except OSError as exc:
             messagebox.showerror("Save failed", str(exc), parent=self.root)
 
@@ -637,14 +814,20 @@ class ParkingApp:
             try:
                 self.detector = ParkingDetector()
             except Exception as exc:  # noqa: BLE001 - surface backend/model errors in the UI
-                messagebox.showerror("Model unavailable", f"Could not load {MODEL_PATH.name}:\n{exc}", parent=self.root)
+                messagebox.showerror(
+                    "Model unavailable",
+                    f"Could not load {MODEL_PATH.name}:\n{exc}",
+                    parent=self.root,
+                )
                 self.detection_status.set("DETECTION  ·  model error")
                 return
         if restart:
             self.capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
         self._clear_frame_queue()
         self.stop_event.clear()
-        self.worker = threading.Thread(target=self._worker_loop, name="parking-detection", daemon=True)
+        self.worker = threading.Thread(
+            target=self._worker_loop, name="parking-detection", daemon=True
+        )
         self.worker.start()
         self.header_status.set("LIVE")
         self.detection_status.set("DETECTION  ·  running")
@@ -653,7 +836,11 @@ class ParkingApp:
 
     def start_detection(self) -> None:
         if self.drawing or self.editing:
-            messagebox.showinfo("Finish editing", "Finish drawing or editing before starting detection.", parent=self.root)
+            messagebox.showinfo(
+                "Finish editing",
+                "Finish drawing or editing before starting detection.",
+                parent=self.root,
+            )
             return
         self._start_worker()
 
@@ -697,12 +884,14 @@ class ParkingApp:
                 if frame_count % 3 != 0:
                     continue
                 with self.space_lock:
-                    spaces = tuple(ParkingSpace(item.name, item.polygon.copy()) for item in self.spaces)
+                    spaces = tuple(
+                        ParkingSpace(item.name, item.polygon.copy()) for item in self.spaces
+                    )
                 result = self.detector.process(frame, spaces)
                 self._publish(result)
         except Exception as exc:  # noqa: BLE001 - model backends vary by platform
             if not self.closing:
-                self.root.after(0, lambda error=exc: self._worker_error(error))
+                self.root.after(0, self._worker_error, exc)
 
     def _worker_error(self, error: Exception) -> None:
         self._stop_worker(rewind=False)
@@ -758,14 +947,31 @@ class ParkingApp:
         has_video = self.capture is not None
         has_spaces = bool(self.spaces)
         self.add_button.configure(state="normal" if has_video and not active else "disabled")
-        self.edit_button.configure(state="normal" if self.selected_index is not None and not active else "disabled", text="DONE EDITING" if self.editing else "EDIT SELECTED")
-        self.delete_button.configure(state="normal" if self.selected_index is not None and not active else "disabled")
+        self.edit_button.configure(
+            state="normal" if self.selected_index is not None and not active else "disabled",
+            text="DONE EDITING" if self.editing else "EDIT SELECTED",
+        )
+        self.delete_button.configure(
+            state="normal" if self.selected_index is not None and not active else "disabled"
+        )
         self.save_button.configure(state="normal" if not active else "disabled")
         self.reset_button.configure(state="normal" if self.spaces and not active else "disabled")
-        self.start_button.configure(state="normal" if has_video and has_spaces and not active and not self.drawing and not self.editing else "disabled")
+        self.start_button.configure(
+            state="normal"
+            if has_video and has_spaces and not active and not self.drawing and not self.editing
+            else "disabled"
+        )
         self.stop_button.configure(state="normal" if active else "disabled")
-        self.resume_button.configure(state="normal" if has_video and has_spaces and not active and not self.drawing and not self.editing else "disabled")
-        self.restart_button.configure(state="normal" if has_video and has_spaces and not active and not self.drawing and not self.editing else "disabled")
+        self.resume_button.configure(
+            state="normal"
+            if has_video and has_spaces and not active and not self.drawing and not self.editing
+            else "disabled"
+        )
+        self.restart_button.configure(
+            state="normal"
+            if has_video and has_spaces and not active and not self.drawing and not self.editing
+            else "disabled"
+        )
 
     def _release_capture(self) -> None:
         if self.capture is not None:
