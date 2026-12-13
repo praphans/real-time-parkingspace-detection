@@ -1,7 +1,14 @@
 __pycache__/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 *.pyc
 .venv/
 build/
 dist/
+*.egg-info/
 *.spec
+.coverage
+coverage.xml
+htmlcov/
+Thumbs.db

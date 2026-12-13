@@ -104,5 +104,3 @@ Install development dependencies, then build the recommended directory distribut
 python -m pip install -r requirements-dev.txt
 python build.py --onedir
 ````
-
-Use `python build.py --onefile` for a single executable. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for runtime data and verification details.
